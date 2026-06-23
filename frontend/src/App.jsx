@@ -1,0 +1,280 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { IconSend } from '@tabler/icons-react';
+import './App.css';
+
+const SUGGESTIONS = [
+  'Which region has the most people?',
+  'Compare Europe vs Asia audiences',
+  'Top 5 countries by population',
+  'Best markets in South America',
+];
+
+const NAV_ITEMS = [
+  { id: 'chat', icon: '💬', label: 'AI Chat', active: true },
+  { id: 'settings', icon: '⚙️', label: 'Settings', active: false },
+];
+
+const INITIAL_MESSAGE =
+  'Hello! I have access to real-time geographic data for 250 countries across 5 regions. Ask me anything about global markets, audience sizes, or regional targeting strategy.';
+
+function formatPopulation(num) {
+  if (!num && num !== 0) return '—';
+  if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}B population`;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(0)}M population`;
+  return `${num.toLocaleString()} population`;
+}
+
+function formatAddressable(num) {
+  if (!num && num !== 0) return '—';
+  if (num >= 1_000_000_000) return `${(num / 1_000_000_000).toFixed(1)}B addressable`;
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(0)}M addressable`;
+  return `${num.toLocaleString()} addressable`;
+}
+
+function cleanBeforeRecommendation(text) {
+  return text
+    .replace(/\*\*Concrete [Ss]trategic [Rr]ecommendation:\*\*\s*$/i, '')
+    .replace(/Concrete [Ss]trategic [Rr]ecommendation:\s*$/i, '')
+    .replace(/Concrete [Ss]trategic\s*$/i, '')
+    .replace(/My strategic recommendation is[:\s]*$/i, '')
+    .trim();
+}
+
+function renderAIText(text) {
+  const lower = text.toLowerCase();
+  const idx = lower.lastIndexOf('recommendation:');
+
+  if (idx !== -1) {
+    const before = cleanBeforeRecommendation(text.slice(0, idx).trim());
+    const after = text.slice(idx + 'Recommendation:'.length).trim();
+    return (
+      <>
+        {before && <p>{before}</p>}
+        <div className="rec-box">
+          <strong>Recommendation:</strong> {after}
+        </div>
+      </>
+    );
+  }
+
+  return <p>{text}</p>;
+}
+
+function App() {
+  const [messages, setMessages] = useState([{ role: 'ai', text: INITIAL_MESSAGE }]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [metrics, setMetrics] = useState(null);
+  const chatEndRef = useRef(null);
+
+  useEffect(() => {
+    fetch('http://localhost:8000/summary/regions')
+      .then((r) => r.json())
+      .then((data) => {
+        setMetrics(data);
+        setMessages([
+          {
+            role: 'ai',
+            text: `Hello! I have access to real-time geographic data for ${data.total_countries} countries across ${Object.keys(data.regions || {}).length} regions. Ask me anything about global markets, audience sizes, or regional targeting strategy.`,
+          },
+        ]);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+
+  const sendMessage = async (text) => {
+    const userText = text || input;
+    if (!userText.trim() || loading) return;
+
+    setInput('');
+    setMessages((prev) => [...prev, { role: 'user', text: userText.trim() }]);
+    setLoading(true);
+
+    try {
+      const res = await fetch('http://localhost:8001/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: userText.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || 'Request failed');
+      }
+      setMessages((prev) => [...prev, { role: 'ai', text: data.response }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'ai',
+          text: 'Sorry, could not reach the agent. Make sure agent-backend is running on port 8001.',
+        },
+      ]);
+    }
+    setLoading(false);
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    sendMessage(input);
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(input);
+    }
+  };
+
+  const topRegionPop =
+    metrics?.regions?.[metrics.most_populated_region]?.total_population;
+
+  const metricCards = [
+    {
+      label: 'Total countries',
+      value: metrics ? String(metrics.total_countries) : '—',
+      sub: `Across ${metrics ? Object.keys(metrics.regions || {}).length : 5} regions`,
+      subClass: 'sub-green',
+    },
+    {
+      label: 'Largest market',
+      value: metrics?.largest_market?.name || '—',
+      sub: metrics ? formatPopulation(metrics.largest_market?.population) : '—',
+      subClass: 'sub-green',
+    },
+    {
+      label: 'Top region',
+      value: metrics?.most_populated_region || '—',
+      sub: metrics ? formatAddressable(topRegionPop) : '—',
+      subClass: 'sub-green',
+    },
+    {
+      label: 'Data source',
+      value: 'Live',
+      sub: 'REST Countries API',
+      subClass: 'sub-blue',
+    },
+  ];
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="sidebar-logo">
+          <div className="logo-title">GAIA</div>
+          <div className="logo-sub">Global Audience Intelligence</div>
+        </div>
+
+        <nav className="sidebar-nav">
+          {NAV_ITEMS.map((item) => (
+            <div
+              key={item.id}
+              className={`nav-item${item.active ? ' nav-item-active' : ''}`}
+            >
+              <span className="nav-icon">{item.icon}</span>
+              <span className="nav-label">{item.label}</span>
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <span className="status-dot" />
+          <span>All systems live</span>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <div className="topbar-left">
+            <h1 className="topbar-title">Audience Intelligence Chat</h1>
+            <p className="topbar-subtitle">Powered by Ollama + REST Countries API</p>
+          </div>
+          <span className="model-badge">llama3.2</span>
+        </header>
+
+        <div className="metrics">
+          {metricCards.map((card) => (
+            <div key={card.label} className="metric-card">
+              <div className="metric-label">{card.label}</div>
+              <div className="metric-value">{card.value}</div>
+              <div className={`metric-sub ${card.subClass}`}>{card.sub}</div>
+            </div>
+          ))}
+        </div>
+
+        <div className="chat-area">
+          {messages.map((msg, index) => (
+            <div
+              key={index}
+              className={`message-row${msg.role === 'user' ? ' message-row-user' : ''}`}
+            >
+              <div className={`avatar${msg.role === 'user' ? ' avatar-user' : ' avatar-ai'}`}>
+                {msg.role === 'user' ? 'T' : 'AI'}
+              </div>
+              <div className={`bubble${msg.role === 'user' ? ' bubble-user' : ' bubble-ai'}`}>
+                {msg.role === 'ai' && (
+                  <div className="bubble-label">Global Audience Agent</div>
+                )}
+                {msg.role === 'ai' ? renderAIText(msg.text) : <p>{msg.text}</p>}
+              </div>
+            </div>
+          ))}
+
+          {loading && (
+            <div className="message-row">
+              <div className="avatar avatar-ai">AI</div>
+              <div className="bubble bubble-ai thinking-bubble">
+                <div className="bubble-label">Global Audience Agent</div>
+                <div className="thinking-dots">
+                  <span className="dot" />
+                  <span className="dot" />
+                  <span className="dot" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div ref={chatEndRef} />
+        </div>
+
+        <div className="suggestions">
+          {SUGGESTIONS.map((suggestion) => (
+            <button
+              key={suggestion}
+              type="button"
+              className="suggestion-btn"
+              onClick={() => sendMessage(suggestion)}
+              disabled={loading}
+            >
+              {suggestion}
+            </button>
+          ))}
+        </div>
+
+        <form className="input-bar" onSubmit={handleSubmit}>
+          <input
+            type="text"
+            className="chat-input"
+            placeholder="Ask about global markets and audience reach..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            className="send-btn"
+            disabled={loading || !input.trim()}
+          >
+            <IconSend size={16} stroke={2} />
+            Send
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default App;
