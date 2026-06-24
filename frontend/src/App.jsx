@@ -60,7 +60,123 @@ function renderAIText(text) {
   return <p>{text}</p>;
 }
 
+function PreFlightPlanner() {
+  const [product, setProduct] = useState('');
+  const [audience, setAudience] = useState('');
+  const [budget, setBudget] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const canSubmit = product.trim() && audience.trim() && budget && !loading;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+
+    const message = `I am launching a campaign for: ${product.trim()}. My target audience is: ${audience.trim()}. My total budget is $${budget}. Using the available geographic and population data, create a complete market entry strategy. Tell me which regions and specific countries to enter first, in what order, with what budget split percentage for each, and exactly why. Be very specific with numbers.`;
+
+    setLoading(true);
+    setResult(null);
+
+    try {
+      const res = await fetch('http://localhost:8001/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || 'Request failed');
+      }
+      setResult(data.response);
+    } catch {
+      setResult(
+        'Sorry, could not reach the agent. Make sure agent-backend is running on port 8001.'
+      );
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="planner-area">
+      <form className="planner-form" onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="planner-product">
+            Product type
+          </label>
+          <input
+            id="planner-product"
+            type="text"
+            className="form-input"
+            placeholder="e.g. Premium skincare"
+            value={product}
+            onChange={(e) => setProduct(e.target.value)}
+            disabled={loading}
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="planner-audience">
+            Target audience
+          </label>
+          <input
+            id="planner-audience"
+            type="text"
+            className="form-input"
+            placeholder="e.g. Women aged 25-45"
+            value={audience}
+            onChange={(e) => setAudience(e.target.value)}
+            disabled={loading}
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="planner-budget">
+            Total budget (USD)
+          </label>
+          <input
+            id="planner-budget"
+            type="number"
+            className="form-input"
+            placeholder="e.g. 500000"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+            disabled={loading}
+            min="0"
+          />
+        </div>
+
+        <button type="submit" className="send-btn" disabled={!canSubmit}>
+          {loading ? 'Generating…' : 'Generate Strategy'}
+        </button>
+      </form>
+
+      {(loading || result) && (
+        <div className="message-row">
+          <div className="avatar avatar-ai">AI</div>
+          {loading ? (
+            <div className="bubble bubble-ai thinking-bubble">
+              <div className="bubble-label">Global Audience Agent</div>
+              <div className="thinking-dots">
+                <span className="dot" />
+                <span className="dot" />
+                <span className="dot" />
+              </div>
+            </div>
+          ) : (
+            <div className="bubble bubble-ai">
+              <div className="bubble-label">Global Audience Agent</div>
+              {renderAIText(result)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
+  const [activeTab, setActiveTab] = useState('chat');
   const [messages, setMessages] = useState([{ role: 'ai', text: INITIAL_MESSAGE }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -188,8 +304,27 @@ function App() {
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <h1 className="topbar-title">Audience Intelligence Chat</h1>
-            <p className="topbar-subtitle">Powered by Ollama + REST Countries API</p>
+            <div className="tabs">
+              <button
+                type="button"
+                className={`tab-btn${activeTab === 'chat' ? ' tab-btn-active' : ''}`}
+                onClick={() => setActiveTab('chat')}
+              >
+                Audience Intelligence Chat
+              </button>
+              <button
+                type="button"
+                className={`tab-btn${activeTab === 'planner' ? ' tab-btn-active' : ''}`}
+                onClick={() => setActiveTab('planner')}
+              >
+                Pre-Flight Planner
+              </button>
+            </div>
+            <p className="topbar-subtitle">
+              {activeTab === 'chat'
+                ? 'Powered by Ollama + REST Countries API'
+                : 'Generate a data-driven market entry strategy'}
+            </p>
           </div>
           <span className="model-badge">llama3.2</span>
         </header>
@@ -204,74 +339,80 @@ function App() {
           ))}
         </div>
 
-        <div className="chat-area">
-          {messages.map((msg, index) => (
-            <div
-              key={index}
-              className={`message-row${msg.role === 'user' ? ' message-row-user' : ''}`}
-            >
-              <div className={`avatar${msg.role === 'user' ? ' avatar-user' : ' avatar-ai'}`}>
-                {msg.role === 'user' ? 'T' : 'AI'}
-              </div>
-              <div className={`bubble${msg.role === 'user' ? ' bubble-user' : ' bubble-ai'}`}>
-                {msg.role === 'ai' && (
-                  <div className="bubble-label">Global Audience Agent</div>
-                )}
-                {msg.role === 'ai' ? renderAIText(msg.text) : <p>{msg.text}</p>}
-              </div>
-            </div>
-          ))}
-
-          {loading && (
-            <div className="message-row">
-              <div className="avatar avatar-ai">AI</div>
-              <div className="bubble bubble-ai thinking-bubble">
-                <div className="bubble-label">Global Audience Agent</div>
-                <div className="thinking-dots">
-                  <span className="dot" />
-                  <span className="dot" />
-                  <span className="dot" />
+        {activeTab === 'chat' ? (
+          <>
+            <div className="chat-area">
+              {messages.map((msg, index) => (
+                <div
+                  key={index}
+                  className={`message-row${msg.role === 'user' ? ' message-row-user' : ''}`}
+                >
+                  <div className={`avatar${msg.role === 'user' ? ' avatar-user' : ' avatar-ai'}`}>
+                    {msg.role === 'user' ? 'T' : 'AI'}
+                  </div>
+                  <div className={`bubble${msg.role === 'user' ? ' bubble-user' : ' bubble-ai'}`}>
+                    {msg.role === 'ai' && (
+                      <div className="bubble-label">Global Audience Agent</div>
+                    )}
+                    {msg.role === 'ai' ? renderAIText(msg.text) : <p>{msg.text}</p>}
+                  </div>
                 </div>
-              </div>
+              ))}
+
+              {loading && (
+                <div className="message-row">
+                  <div className="avatar avatar-ai">AI</div>
+                  <div className="bubble bubble-ai thinking-bubble">
+                    <div className="bubble-label">Global Audience Agent</div>
+                    <div className="thinking-dots">
+                      <span className="dot" />
+                      <span className="dot" />
+                      <span className="dot" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div ref={chatEndRef} />
             </div>
-          )}
 
-          <div ref={chatEndRef} />
-        </div>
+            <div className="suggestions">
+              {SUGGESTIONS.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  className="suggestion-btn"
+                  onClick={() => sendMessage(suggestion)}
+                  disabled={loading}
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
 
-        <div className="suggestions">
-          {SUGGESTIONS.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              className="suggestion-btn"
-              onClick={() => sendMessage(suggestion)}
-              disabled={loading}
-            >
-              {suggestion}
-            </button>
-          ))}
-        </div>
-
-        <form className="input-bar" onSubmit={handleSubmit}>
-          <input
-            type="text"
-            className="chat-input"
-            placeholder="Ask about global markets and audience reach..."
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={loading}
-          />
-          <button
-            type="submit"
-            className="send-btn"
-            disabled={loading || !input.trim()}
-          >
-            <IconSend size={16} stroke={2} />
-            Send
-          </button>
-        </form>
+            <form className="input-bar" onSubmit={handleSubmit}>
+              <input
+                type="text"
+                className="chat-input"
+                placeholder="Ask about global markets and audience reach..."
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                disabled={loading}
+              />
+              <button
+                type="submit"
+                className="send-btn"
+                disabled={loading || !input.trim()}
+              >
+                <IconSend size={16} stroke={2} />
+                Send
+              </button>
+            </form>
+          </>
+        ) : (
+          <PreFlightPlanner />
+        )}
       </div>
     </div>
   );
